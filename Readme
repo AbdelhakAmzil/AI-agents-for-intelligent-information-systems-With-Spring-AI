@@ -1,0 +1,227 @@
+# IntelliRH — Assistant RH Intelligent
+
+Système d'information RH intelligent basé sur **Spring Boot 4**, **Spring AI 2.x**, **Ollama (Llama 3)**, **RAG pgvector** et **Angular**.
+
+## Architecture
+
+```
+Frontend Angular
+      │ HTTP
+      ▼
+API Gateway (Spring MVC — port 8080)
+      │
+  ┌───┴────────────────────────────────────┐
+  │  Controller 1 → EmployeService  → DB  │
+  │  Controller 2 → CongeService    → DB  │
+  │  Controller 3 → ProjetService   → DB  │
+  │  ChatController → RhAgent             │
+  └───────────────────────────────────────┘
+              │
+         RhAgent
+      ┌────┴──────────────────────────────┐
+      │  LLM : gpt-oss:120b (Ollama)      │
+      │  RAG : pgvector + nomic-embed-text│
+      │  Tools : getCongesInfo, etc.      │
+      │  Memory : MessageWindowChatMemory │
+      └───────────────────────────────────┘
+              │
+         PostgreSQL 16 + pgvector
+```
+
+## Stack technique
+
+| Composant | Version |
+|---|---|
+| Spring Boot | 4.0.6 |
+| Spring AI | 2.0.0-M6 |
+| Java | 17 |
+| PostgreSQL | 16 |
+| pgvector | 0.1.6 |
+| Ollama LLM | gpt-oss:120b-cloud |
+| Embedding | nomic-embed-text |
+| Angular | 17 |
+
+## Prérequis
+
+- Java 17+
+- Maven 3.9+
+- Docker + Docker Compose
+- Ollama installé
+
+## Installation
+
+### 1. Cloner le projet
+
+```bash
+git clone https://github.com/votre-username/intellirh.git
+cd intellirh
+```
+
+### 2. Démarrer PostgreSQL + pgAdmin
+
+```bash
+docker-compose up -d
+```
+
+Accès pgAdmin : http://localhost:5050
+- Email : pgadmin@pgadmin.org
+- Password : admin
+
+### 3. Configurer Ollama
+
+```bash
+ollama pull nomic-embed-text
+ollama pull llama3.2:1b
+# ou si disponible :
+# ollama pull gpt-oss:120b-cloud
+```
+
+### 4. Configurer application.yml
+
+```yaml
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/intellirh_db
+    username: postgres
+    password: postgres
+  ai:
+    ollama:
+      chat:
+        options:
+          model: gpt-oss:120b-cloud  # ou llama3.2:1b
+```
+
+### 5. Lancer Spring Boot
+
+```bash
+mvn spring-boot:run
+```
+
+## Endpoints API
+
+### Employés
+```
+GET  /api/employes                    → liste tous les employés
+GET  /api/employes/{matricule}        → détail d'un employé
+GET  /api/employes/recherche?q=...    → recherche par nom
+GET  /api/employes/departement/{id}   → par département
+```
+
+### Congés
+```
+GET  /api/conges/employe/{matricule}  → congés d'un employé
+GET  /api/conges/solde/{matricule}    → solde congés
+POST /api/conges/demande              → créer une demande
+```
+
+### Projets
+```
+GET  /api/projets                     → tous les projets
+GET  /api/projets/statut/{statut}     → par statut
+GET  /api/projets/employe/{matricule} → projets d'un employé
+```
+
+### Chat IA
+```
+POST /api/chat                        → envoyer un message
+GET  /api/chat/health                 → statut LLM + RAG
+GET  /api/chat/history/{sessionId}    → historique session
+GET  /api/chat/history/employe/{mat}  → historique employé
+```
+
+## Test rapide
+
+```bash
+# Health check
+curl http://localhost:8080/api/chat/health
+
+# Liste employés
+curl http://localhost:8080/api/employes
+
+# Chat avec l'agent IA
+curl -X POST http://localhost:8080/api/chat \
+  -H "Content-Type: application/json" \
+  -d '{
+    "message": "Combien de jours de congés me reste-t-il ?",
+    "sessionId": "test-1",
+    "employeMatricule": "EMP003"
+  }'
+```
+
+## Structure du projet
+
+```
+src/main/java/com/abdo/aiagentsrag/
+├── agents/
+│   ├── RhAgent.java              ← Orchestrateur LLM + RAG + Tools
+│   └── RhAgentTools.java         ← @Tool : accès base de données
+├── config/
+│   ├── OllamaConfig.java         ← ChatClient + ChatMemory beans
+│   └── WebConfig.java            ← CORS
+├── controllers/
+│   ├── ChatController.java       ← POST /api/chat
+│   ├── EmployeController.java    ← Controller 1
+│   ├── CongeController.java      ← Controller 2
+│   └── ProjetController.java     ← Controller 3
+├── dto/
+│   ├── ChatRequest.java
+│   ├── ChatResponse.java
+│   ├── EmployeDTO.java
+│   ├── CongeDTO.java
+│   ├── ProjetDTO.java
+│   ├── SoldeCongeDTO.java
+│   └── ApiResponse.java
+├── entities/
+│   ├── Employe.java
+│   ├── Departement.java
+│   ├── Conge.java
+│   ├── Projet.java
+│   ├── ProjetEmploye.java
+│   ├── SoldeConge.java
+│   └── ChatHistory.java
+├── exceptions/
+│   └── GlobalExceptionHandler.java
+├── repositories/
+│   ├── EmployeRepository.java
+│   ├── CongeRepository.java
+│   ├── ProjetRepository.java
+│   ├── SoldeCongeRepository.java
+│   ├── DepartementRepository.java
+│   └── ChatHistoryRepository.java
+└── services/
+    ├── EmployeService.java
+    ├── CongeService.java
+    ├── ProjetService.java
+    ├── ChatHistoryService.java
+    └── RagIngestionService.java
+
+src/main/resources/
+├── application.yml
+├── data.sql                      ← données de démonstration
+└── static/
+    └── docs/
+        └── politique-rh.txt      ← document indexé dans pgvector
+```
+
+## Base de données
+
+| Table | Description |
+|---|---|
+| `departement` | 4 départements |
+| `employe` | 8 employés |
+| `conge` | Demandes de congés |
+| `solde_conge` | Solde annuel par employé |
+| `projet` | Projets de l'entreprise |
+| `projet_employe` | Affectations employé-projet |
+| `chat_history` | Historique conversations IA |
+| `vector_store` | Chunks RAG (pgvector) |
+
+## Roadmap
+
+- [x] Backend Spring Boot + Spring AI
+- [x] Agents IA avec Tool Calling
+- [x] RAG avec pgvector
+- [x] Historique conversations
+- [ ] Upload PDF dynamique
+- [ ] Frontend Angular
+- [ ] Authentification JWT

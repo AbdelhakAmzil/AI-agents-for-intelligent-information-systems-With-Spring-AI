@@ -1,0 +1,53 @@
+server:
+  port: 8080
+
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/intellirh_db
+    username: postgres
+    password: postgres
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    properties:
+      hibernate:
+        #dialect: org.hibernate.dialect.PostgreSQLDialect
+    defer-datasource-initialization: true
+
+  sql:
+    init:
+      mode: always
+
+  ai:
+    ollama:
+      chat:
+        options:
+          model: gpt-oss:120b-cloud    # ← changer ici
+          temperature: 0.3
+          num-ctx: 4096
+      embedding:
+        options:
+          model: nomic-embed-text
+
+    vectorstore:
+      pgvector:
+        index-type: hnsw
+        distance-type: cosine_distance
+        dimensions: 768
+        initialize-schema: true
+
+intellirh:
+  cors:
+    allowed-origins: http://localhost:4200
+  rag:
+    chunk-size: 800
+    chunk-overlap: 100
+
+logging:
+  level:
+    com.abdo.aiagentsrag: DEBUG
+    org.springframework.ai: INFO
